@@ -1,4 +1,5 @@
 use anchor_lang::prelude::*;
+use anchor_lang::system_program::{self, Transfer};
 
 pub mod errors;
 pub mod state;
@@ -46,6 +47,10 @@ pub mod coshare_web3 {
             CoShareError::InvalidActivationDeadline
         );
 
+        price_per_member
+            .checked_mul(max_members as u64)
+            .ok_or(CoShareError::ArithmeticOverflow)?;
+
         let group = &mut ctx.accounts.group;
 
         group.organizer = ctx.accounts.organizer.key();
@@ -60,7 +65,208 @@ pub mod coshare_web3 {
         group.status = GroupStatus::Open;
         group.bump = ctx.bumps.group;
 
+        let vault = &mut ctx.accounts.vault;
+
+        vault.group = group.key();
+        vault.bump = ctx.bumps.vault;
+
         msg!("Subscription group created successfully");
+
+        Ok(())
+    }
+
+    pub fn join_group(ctx: Context<JoinGroup>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+
+        let group = &mut ctx.accounts.group;
+
+        require!(
+            group.status == GroupStatus::Open,
+            CoShareError::InvalidStatus
+        );
+
+        require!(
+            group.paid_members < group.max_members,
+            CoShareError::GroupFull
+        );
+
+        require!(now < group.deadline, CoShareError::DeadlinePassed);
+
+        let amount = group.price_per_member;
+
+        let cpi_accounts = Transfer {
+            from: ctx.accounts.user.to_account_info(),
+            to: ctx.accounts.vault.to_account_info(),
+        };
+
+        let cpi_context =
+            CpiContext::new(ctx.accounts.system_program.to_account_info(), cpi_accounts);
+
+        system_program::transfer(cpi_context, amount)?;
+
+        let member = &mut ctx.accounts.member;
+
+        member.group = group.key();
+        member.wallet = ctx.accounts.user.key();
+        member.amount_paid = amount;
+        member.confirmed = false;
+        member.refunded = false;
+        member.bump = ctx.bumps.member;
+
+        group.paid_members = group
+            .paid_members
+            .checked_add(1)
+            .ok_or(CoShareError::ArithmeticOverflow)?;
+
+        if group.paid_members == group.max_members {
+            group.status = GroupStatus::Funded;
+
+            msg!("Group is fully funded");
+        }
+
+        msg!("Member joined successfully");
+        msg!("Amount paid: {} lamports", amount);
+
+        Ok(())
+    }
+
+    pub fn mark_activated(ctx: Context<MarkActivated>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let group = &mut ctx.accounts.group;
+
+        require!(
+            group.status == GroupStatus::Funded,
+            CoShareError::InvalidStatus
+        );
+
+        require!(
+            now < group.activation_deadline,
+            CoShareError::DeadlinePassed
+        );
+
+        group.status = GroupStatus::AwaitingConfirmation;
+
+        msg!("Subscription activated");
+
+        Ok(())
+    }
+
+    pub fn confirm_access(ctx: Context<ConfirmAccess>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+
+        let group = &mut ctx.accounts.group;
+        let member = &mut ctx.accounts.member;
+
+        require!(
+            group.status == GroupStatus::AwaitingConfirmation,
+            CoShareError::InvalidStatus
+        );
+
+        require!(
+            now < group.activation_deadline,
+            CoShareError::DeadlinePassed
+        );
+
+        require!(!member.confirmed, CoShareError::AlreadyConfirmed);
+
+        require!(!member.refunded, CoShareError::AlreadyRefunded);
+
+        member.confirmed = true;
+
+        group.confirmed_members = group
+            .confirmed_members
+            .checked_add(1)
+            .ok_or(CoShareError::ArithmeticOverflow)?;
+
+        msg!("Member confirmed subscription access");
+
+        if group.confirmed_members == group.max_members {
+            msg!("All members confirmed access");
+        }
+
+        Ok(())
+    }
+
+    pub fn release_funds(ctx: Context<ReleaseFunds>) -> Result<()> {
+        let group = &mut ctx.accounts.group;
+
+        require!(
+            group.status == GroupStatus::AwaitingConfirmation,
+            CoShareError::InvalidStatus
+        );
+
+        require!(
+            group.confirmed_members == group.max_members,
+            CoShareError::NotAllConfirmed
+        );
+
+        let amount = group
+            .price_per_member
+            .checked_mul(group.paid_members as u64)
+            .ok_or(CoShareError::ArithmeticOverflow)?;
+
+        ctx.accounts.vault.sub_lamports(amount)?;
+        ctx.accounts.organizer.add_lamports(amount)?;
+
+        group.status = GroupStatus::Completed;
+
+        msg!("Funds released: {} lamports", amount);
+
+        Ok(())
+    }
+
+    pub fn cancel_group(ctx: Context<CancelGroup>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let group = &mut ctx.accounts.group;
+
+        match group.status {
+            GroupStatus::Open => {
+                require!(now >= group.deadline, CoShareError::DeadlineNotPassed);
+            }
+
+            GroupStatus::Funded | GroupStatus::AwaitingConfirmation => {
+                require!(
+                    now >= group.activation_deadline,
+                    CoShareError::DeadlineNotPassed
+                );
+
+                require!(
+                    group.confirmed_members < group.max_members,
+                    CoShareError::InvalidStatus
+                );
+            }
+
+            _ => {
+                return err!(CoShareError::InvalidStatus);
+            }
+        }
+
+        group.status = GroupStatus::Cancelled;
+
+        msg!("Subscription group cancelled");
+
+        Ok(())
+    }
+
+    pub fn refund(ctx: Context<Refund>) -> Result<()> {
+        let group = &ctx.accounts.group;
+        let member = &mut ctx.accounts.member;
+
+        require!(
+            group.status == GroupStatus::Cancelled,
+            CoShareError::InvalidStatus
+        );
+
+        require!(!member.refunded, CoShareError::AlreadyRefunded);
+
+        let amount = member.amount_paid;
+
+        ctx.accounts.vault.sub_lamports(amount)?;
+        ctx.accounts.user.add_lamports(amount)?;
+
+        member.refunded = true;
+
+        msg!("Refund completed: {} lamports", amount);
 
         Ok(())
     }
@@ -85,8 +291,196 @@ pub struct CreateGroup<'info> {
     )]
     pub group: Account<'info, Group>,
 
+    #[account(
+        init,
+        payer = organizer,
+        space = 8 + Vault::INIT_SPACE,
+        seeds = [
+            b"vault",
+            group.key().as_ref()
+        ],
+        bump
+    )]
+    pub vault: Account<'info, Vault>,
+
     #[account(mut)]
     pub organizer: Signer<'info>,
 
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct JoinGroup<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"group",
+            group.organizer.as_ref(),
+            group.group_id.to_le_bytes().as_ref()
+        ],
+        bump = group.bump
+    )]
+    pub group: Account<'info, Group>,
+
+    #[account(
+        mut,
+        seeds = [
+            b"vault",
+            group.key().as_ref()
+        ],
+        bump = vault.bump,
+        has_one = group
+    )]
+    pub vault: Account<'info, Vault>,
+
+    #[account(
+        init,
+        payer = user,
+        space = 8 + Member::INIT_SPACE,
+        seeds = [
+            b"member",
+            group.key().as_ref(),
+            user.key().as_ref()
+        ],
+        bump
+    )]
+    pub member: Account<'info, Member>,
+
+    #[account(mut)]
+    pub user: Signer<'info>,
+
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct MarkActivated<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"group",
+            group.organizer.as_ref(),
+            group.group_id.to_le_bytes().as_ref()
+        ],
+        bump = group.bump,
+        has_one = organizer @ CoShareError::Unauthorized
+    )]
+    pub group: Account<'info, Group>,
+
+    pub organizer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ConfirmAccess<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"group",
+            group.organizer.as_ref(),
+            group.group_id.to_le_bytes().as_ref()
+        ],
+        bump = group.bump
+    )]
+    pub group: Account<'info, Group>,
+
+    #[account(
+        mut,
+        seeds = [
+            b"member",
+            group.key().as_ref(),
+            user.key().as_ref()
+        ],
+        bump = member.bump,
+        has_one = group,
+        constraint = member.wallet == user.key()
+            @ CoShareError::Unauthorized
+    )]
+    pub member: Account<'info, Member>,
+
+    pub user: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ReleaseFunds<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"group",
+            group.organizer.as_ref(),
+            group.group_id.to_le_bytes().as_ref()
+        ],
+        bump = group.bump,
+        has_one = organizer @ CoShareError::Unauthorized
+    )]
+    pub group: Account<'info, Group>,
+
+    #[account(
+        mut,
+        seeds = [
+            b"vault",
+            group.key().as_ref()
+        ],
+        bump = vault.bump,
+        has_one = group
+    )]
+    pub vault: Account<'info, Vault>,
+
+    #[account(mut)]
+    pub organizer: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct CancelGroup<'info> {
+    #[account(
+        mut,
+        seeds = [
+            b"group",
+            group.organizer.as_ref(),
+            group.group_id.to_le_bytes().as_ref()
+        ],
+        bump = group.bump
+    )]
+    pub group: Account<'info, Group>,
+
+    pub user: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct Refund<'info> {
+    #[account(
+        seeds = [
+            b"group",
+            group.organizer.as_ref(),
+            group.group_id.to_le_bytes().as_ref()
+        ],
+        bump = group.bump
+    )]
+    pub group: Account<'info, Group>,
+
+    #[account(
+        mut,
+        seeds = [
+            b"vault",
+            group.key().as_ref()
+        ],
+        bump = vault.bump,
+        has_one = group
+    )]
+    pub vault: Account<'info, Vault>,
+
+    #[account(
+        mut,
+        seeds = [
+            b"member",
+            group.key().as_ref(),
+            user.key().as_ref()
+        ],
+        bump = member.bump,
+        has_one = group,
+        constraint = member.wallet == user.key()
+            @ CoShareError::Unauthorized
+    )]
+    pub member: Account<'info, Member>,
+
+    #[account(mut)]
+    pub user: Signer<'info>,
 }

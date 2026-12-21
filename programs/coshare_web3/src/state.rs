@@ -27,3 +27,21 @@ pub enum GroupStatus {
     Completed,
     Cancelled,
 }
+
+#[account]
+#[derive(InitSpace)]
+pub struct Member {
+    pub group: Pubkey,
+    pub wallet: Pubkey,
+    pub amount_paid: u64,
+    pub confirmed: bool,
+    pub refunded: bool,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Vault {
+    pub group: Pubkey,
+    pub bump: u8,
+}
