@@ -10,3 +10,4 @@ test-ledger
 !.env.example
 **/*-keypair.json
 **/id.json
+test-ledger-v3/
