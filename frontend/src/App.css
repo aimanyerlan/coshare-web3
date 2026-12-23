@@ -775,3 +775,226 @@ html {
     font-size: 12px;
   }
 }
+
+/* ========================================
+   SOL & USDC PAYMENT INTEGRATION
+======================================== */
+
+.currency-field {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.currency-field > span {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.currency-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.currency-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: #fcfaff;
+  border: 1.5px solid #e8dff0;
+  border-radius: 15px;
+  color: #30233f;
+  text-align: left;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.currency-option:hover:not(:disabled) {
+  border-color: #b58cdd;
+  background: #faf5ff;
+}
+
+.currency-option.selected {
+  border-color: #a36cde;
+  background: #f5edff;
+  box-shadow: 0 0 0 3px #eee2fc;
+}
+
+.currency-option > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.currency-option strong {
+  font-size: 16px;
+}
+
+.currency-option small {
+  font-size: 12px;
+  color: #8d7c9b;
+}
+
+.currency-symbol {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  font-size: 25px;
+  font-weight: 800;
+}
+
+.sol-symbol {
+  background: #191923;
+  color: #14f195;
+}
+
+.usdc-symbol {
+  background: #2775ca;
+  color: white;
+}
+
+.currency-tag {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.currency-sol {
+  background: #eee9ff;
+  color: #7952bd;
+}
+
+.currency-usdc {
+  background: #e8f2ff;
+  color: #2775ca;
+}
+
+/* Financial accounting */
+
+.escrow-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 17px;
+  border: 1px solid #eee5f5;
+  border-radius: 14px;
+  background: #fcfaff;
+}
+
+.escrow-details h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #8a58c5;
+}
+
+.escrow-details > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.escrow-details span {
+  color: #8e809a;
+}
+
+.escrow-details strong {
+  color: #493653;
+  text-align: right;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* Wallet balance */
+
+.header-usdc-balance {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #edf5ff;
+  color: #2775ca;
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.header-usdc-balance:hover {
+  background: #e1eeff;
+}
+
+.header-usdc-balance span {
+  overflow-wrap: anywhere;
+}
+
+.profile-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.stat-card {
+  min-width: 0;
+}
+
+.stat-card strong {
+  font-size: clamp(18px, 2vw, 26px);
+  overflow-wrap: anywhere;
+}
+
+.usdc-stat {
+  color: #2775ca;
+}
+
+.total-box strong {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.info-box p {
+  margin: 10px 0;
+}
+
+.currency-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+@media (max-width: 1100px) {
+  .profile-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .profile-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .currency-option {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .currency-symbol {
+    width: 32px;
+    height: 32px;
+    font-size: 20px;
+  }
+
+  .header-usdc-balance {
+    display: none;
+  }
+
+  .escrow-details {
+    padding: 13px;
+  }
+}

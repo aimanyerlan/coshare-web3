@@ -1,12 +1,42 @@
 import type { BN } from '@coral-xyz/anchor'
 
-export function formatSol(lamports: BN): string {
-  const value = lamports.toString().padStart(10, '0')
+import { CURRENCY_DECIMALS } from './solana'
+import type { Currency } from './solana'
 
-  const whole = value.slice(0, -9)
-  const fraction = value.slice(-9).replace(/0+$/, '')
+export function formatAmount(
+  amount: BN | bigint | string,
+  currency: Currency = 'SOL'
+): string {
+  const decimals = CURRENCY_DECIMALS[currency]
+
+  const value = amount
+    .toString()
+    .padStart(decimals + 1, '0')
+
+  const whole = value.slice(0, -decimals)
+
+  const fraction = value
+    .slice(-decimals)
+    .replace(/0+$/, '')
 
   return fraction ? `${whole}.${fraction}` : whole
+}
+
+export function formatSol(lamports: BN): string {
+  return formatAmount(lamports, 'SOL')
+}
+
+export function formatUsdc(
+  amount: BN | bigint | string
+): string {
+  return formatAmount(amount, 'USDC')
+}
+
+export function formatCurrency(
+  amount: BN | bigint | string,
+  currency: Currency
+): string {
+  return `${formatAmount(amount, currency)} ${currency}`
 }
 
 export function shortAddress(address: string): string {

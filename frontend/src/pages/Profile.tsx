@@ -7,11 +7,18 @@ import {
 
 import { WalletMultiButton } from '@solana/wallet-adapter-react-ui'
 
-import { Wallet, Users, Layers } from 'lucide-react'
+import {
+  Wallet,
+  Users,
+  Layers,
+  CircleDollarSign,
+} from 'lucide-react'
 
 import { useGroups } from '../hooks/useGroups'
 import { useProgram } from '../hooks/useProgram'
+import { useUsdcBalance } from '../hooks/useUsdcBalance'
 import { getMemberPda } from '../lib/pda'
+import { formatAmount } from '../lib/format'
 
 import GroupCard from '../components/GroupCard'
 
@@ -27,7 +34,14 @@ export default function Profile() {
     refresh,
   } = useGroups()
 
-  const [balance, setBalance] = useState(0)
+  const {
+    formattedBalance: usdcBalance,
+    loading: usdcLoading,
+    error: usdcError,
+    refresh: refreshUsdc,
+  } = useUsdcBalance()
+
+  const [balance, setBalance] = useState('0')
 
   const [joined, setJoined] =
     useState<string[]>([])
@@ -37,10 +51,18 @@ export default function Profile() {
 
   const [profileError, setProfileError] = useState('')
 
+  async function refreshAll() {
+    await Promise.all([
+      refresh(),
+      refreshUsdc(),
+    ])
+  }
+
   useEffect(() => {
     setJoined([])
-    setBalance(0)
+    setBalance('0')
     setProfileError('')
+    setProfileLoading(false)
 
     if (!publicKey || !program) return
 
@@ -52,26 +74,58 @@ export default function Profile() {
       setProfileLoading(true)
 
       try {
-        const lamports =
-          await connection.getBalance(publicKey, 'confirmed')
-
-        const addresses = groups.map((group) =>
-          getMemberPda(group.publicKey, publicKey)
+        const solGroups = groups.filter(
+          (group) => group.currency === 'SOL'
         )
 
-        const members = addresses.length
-          ? await program.account.member.fetchMultiple(addresses)
-          : []
+        const usdcGroups = groups.filter(
+          (group) => group.currency === 'USDC'
+        )
+
+        const solAddresses = solGroups.map((group) =>
+          getMemberPda(group.publicKey, publicKey, 'SOL')
+        )
+
+        const usdcAddresses = usdcGroups.map((group) =>
+          getMemberPda(group.publicKey, publicKey, 'USDC')
+        )
+
+        const [
+          lamports,
+          solMembers,
+          usdcMembers,
+        ] = await Promise.all([
+          connection.getBalance(publicKey, 'confirmed'),
+
+          solAddresses.length
+            ? program.account.member.fetchMultiple(solAddresses)
+            : Promise.resolve([]),
+
+          usdcAddresses.length
+            ? program.account.usdcMember.fetchMultiple(usdcAddresses)
+            : Promise.resolve([]),
+        ])
 
         if (cancelled) return
 
-        setBalance(lamports / 1_000_000_000)
+        if (!Number.isSafeInteger(lamports)) {
+          throw new Error('SOL balance exceeds safe integer range')
+        }
 
-        setJoined(
-          groups
-            .filter((_, index) => members[index] !== null)
-            .map((group) => group.publicKey.toBase58())
-        )
+        setBalance(formatAmount(String(lamports), 'SOL'))
+
+        const joinedSol = solGroups
+          .filter((_, index) => solMembers[index] != null)
+          .map((group) => group.publicKey.toBase58())
+
+        const joinedUsdc = usdcGroups
+          .filter((_, index) => usdcMembers[index] != null)
+          .map((group) => group.publicKey.toBase58())
+
+        setJoined([
+          ...joinedSol,
+          ...joinedUsdc,
+        ])
       } catch (err) {
         if (!cancelled) {
           setProfileError(String(err))
@@ -121,8 +175,8 @@ export default function Profile() {
 
         <button
           className="secondary-button"
-          onClick={() => void refresh()}
-          disabled={loading}
+          onClick={() => void refreshAll()}
+          disabled={loading || profileLoading || usdcLoading}
         >
           Refresh
         </button>
@@ -135,8 +189,26 @@ export default function Profile() {
       <div className="profile-stats">
         <div className="stat-card">
           <Wallet />
-          <span>Wallet balance</span>
-          <strong>{balance.toFixed(4)} SOL</strong>
+          <span>SOL balance</span>
+          <strong>
+            {profileLoading
+              ? '...'
+              : profileError
+              ? 'Unavailable'
+              : `${balance} SOL`}
+          </strong>
+        </div>
+
+        <div className="stat-card usdc-stat">
+          <CircleDollarSign />
+          <span>USDC balance</span>
+          <strong>
+            {usdcLoading
+              ? '...'
+              : usdcError
+              ? 'Unavailable'
+              : `${usdcBalance} USDC`}
+          </strong>
         </div>
 
         <div className="stat-card">
@@ -152,9 +224,9 @@ export default function Profile() {
         </div>
       </div>
 
-      {(error || profileError) && (
+      {(error || profileError || usdcError) && (
         <div className="error-box">
-          {error || profileError}
+          {error || profileError || usdcError}
         </div>
       )}
 
@@ -174,7 +246,7 @@ export default function Profile() {
                 <GroupCard
                   key={group.publicKey.toBase58()}
                   group={group}
-                  onRefresh={refresh}
+                  onRefresh={refreshAll}
                 />
               ))}
             </div>
@@ -192,7 +264,7 @@ export default function Profile() {
                 <GroupCard
                   key={group.publicKey.toBase58()}
                   group={group}
-                  onRefresh={refresh}
+                  onRefresh={refreshAll}
                 />
               ))}
             </div>

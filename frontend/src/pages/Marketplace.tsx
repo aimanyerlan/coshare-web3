@@ -28,8 +28,9 @@ export default function Marketplace() {
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
+  const [currencyFilter, setCurrencyFilter] = useState('all')
 
-  const filtered = groups.filter(({ account }) => {
+  const filtered = groups.filter(({ account, currency }) => {
     const matchesSearch = account.name
       .toLowerCase()
       .includes(search.toLowerCase())
@@ -38,7 +39,13 @@ export default function Marketplace() {
       filter === 'all' ||
       getStatus(account.status) === filter
 
-    return matchesSearch && matchesStatus
+    const matchesCurrency =
+      currencyFilter === 'all' ||
+      currency === currencyFilter
+
+    return matchesSearch &&
+      matchesStatus &&
+      matchesCurrency
   })
 
   return (
@@ -57,8 +64,8 @@ export default function Marketplace() {
 
           <p>
             Discover shared subscriptions, join groups
-            and make transparent payments through
-            Solana escrow.
+            and make transparent SOL and USDC payments
+            through Solana escrow.
           </p>
 
           <div className="hero-buttons">
@@ -87,7 +94,7 @@ export default function Marketplace() {
           <div className="hero-wallet">
             <Wallet size={52} />
             <h3>CoShare Escrow</h3>
-            <span>Powered by Solana</span>
+            <span>SOL + USDC</span>
           </div>
 
           <div className="floating-card floating-top">
@@ -115,7 +122,7 @@ export default function Marketplace() {
 
         <div>
           <Wallet />
-          <span>Direct wallet payments</span>
+          <span>SOL & USDC payments</span>
         </div>
       </section>
 
@@ -151,6 +158,19 @@ export default function Marketplace() {
           </div>
 
           <select
+            aria-label="Filter by currency"
+            value={currencyFilter}
+            onChange={(e) =>
+              setCurrencyFilter(e.target.value)
+            }
+          >
+            <option value="all">All currencies</option>
+            <option value="SOL">SOL</option>
+            <option value="USDC">USDC</option>
+          </select>
+
+          <select
+            aria-label="Filter by status"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
@@ -190,7 +210,7 @@ export default function Marketplace() {
           <div className="error-box">{error}</div>
         ) : filtered.length === 0 ? (
           <div className="empty-state">
-            <LayersIcon />
+            <Users size={42} />
             <h3>No subscriptions found</h3>
             <p>Create a group or change your filters.</p>
 
@@ -215,8 +235,4 @@ export default function Marketplace() {
       </section>
     </>
   )
-}
-
-function LayersIcon() {
-  return <Users size={42} />
 }

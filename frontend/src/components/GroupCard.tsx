@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { IdlAccounts } from '@coral-xyz/anchor'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
 
 import {
@@ -10,16 +9,20 @@ import {
   ShieldCheck,
   Clock,
   ExternalLink,
+  Lock,
 } from 'lucide-react'
 
-import type { CoshareWeb3 } from '../idl/coshare_web3'
-import type { SubscriptionGroup } from '../hooks/useGroups'
+import type {
+  SubscriptionGroup,
+  MemberAccount,
+  UsdcMemberAccount,
+} from '../hooks/useGroups'
 
 import { useProgram } from '../hooks/useProgram'
 import { getMemberPda } from '../lib/pda'
 
 import {
-  formatSol,
+  formatCurrency,
   formatDate,
   shortAddress,
   getStatus,
@@ -33,15 +36,13 @@ import {
   releaseFunds,
   cancelGroup,
   refund,
+  closeUsdcVault,
 } from '../lib/transactions'
 
 import {
   getAccountUrl,
   getTransactionUrl,
 } from '../lib/solana'
-
-type MemberAccount =
-  IdlAccounts<CoshareWeb3>['member']
 
 interface Props {
   group: SubscriptionGroup
@@ -57,14 +58,21 @@ export default function GroupCard({
 
   const data = group.account
   const address = group.publicKey
+  const currency = group.currency
+
+  const usdcData =
+    group.currency === 'USDC' ? group.account : null
 
   const [member, setMember] =
-    useState<MemberAccount | null>(null)
+    useState<MemberAccount | UsdcMemberAccount | null>(null)
 
   const [memberLoading, setMemberLoading] = useState(true)
+  const [memberError, setMemberError] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [signature, setSignature] = useState('')
+
+  const requestId = useRef(0)
 
   const [now, setNow] = useState(
     Math.floor(Date.now() / 1000)
@@ -79,28 +87,47 @@ export default function GroupCard({
   }, [])
 
   const loadMember = useCallback(async () => {
+    const currentRequest = ++requestId.current
+
     setMemberLoading(true)
     setMember(null)
+    setMemberError('')
 
     try {
       if (!program || !publicKey) return
 
-      const memberPda = getMemberPda(address, publicKey)
+      const memberPda = getMemberPda(
+        address,
+        publicKey,
+        currency
+      )
 
-      const result =
-        await program.account.member.fetchNullable(memberPda)
+      const result = currency === 'USDC'
+        ? await program.account.usdcMember.fetchNullable(memberPda)
+        : await program.account.member.fetchNullable(memberPda)
 
-      setMember(result)
+      if (currentRequest === requestId.current) {
+        setMember(result)
+      }
     } catch (err) {
       console.error(err)
-      setError('Could not load membership')
+
+      if (currentRequest === requestId.current) {
+        setMemberError('Could not load membership')
+      }
     } finally {
-      setMemberLoading(false)
+      if (currentRequest === requestId.current) {
+        setMemberLoading(false)
+      }
     }
-  }, [program, publicKey, address])
+  }, [program, publicKey, address, currency])
 
   useEffect(() => {
     void loadMember()
+
+    return () => {
+      requestId.current++
+    }
   }, [loadMember])
 
   const status = getStatus(data.status)
@@ -154,6 +181,25 @@ export default function GroupCard({
     member !== null &&
     !member.refunded
 
+  const outstanding = usdcData
+    ? usdcData.totalDeposited
+        .sub(usdcData.totalRefunded)
+        .sub(usdcData.totalReleased)
+    : null
+
+  const canCloseVault =
+    usdcData !== null &&
+    !usdcData.vaultClosed &&
+    outstanding !== null &&
+    outstanding.isZero() &&
+    (
+      status === 'completed' ||
+      (
+        status === 'cancelled' &&
+        usdcData.refundedMembers === data.paidMembers
+      )
+    )
+
   const progress =
     (data.paidMembers / data.maxMembers) * 100
 
@@ -170,6 +216,8 @@ export default function GroupCard({
   async function execute(
     action: () => Promise<string>
   ) {
+    if (loading) return
+
     setLoading(true)
     setError('')
     setSignature('')
@@ -212,6 +260,10 @@ export default function GroupCard({
       </div>
 
       <div className="group-tags">
+        <span className={`currency-tag currency-${currency.toLowerCase()}`}>
+          {currency}
+        </span>
+
         {isOrganizer && (
           <span className="role-tag">Organizer</span>
         )}
@@ -227,12 +279,16 @@ export default function GroupCard({
         {member?.refunded && (
           <span className="role-tag">Refunded</span>
         )}
+
+        {usdcData?.vaultClosed && (
+          <span className="role-tag">Vault closed</span>
+        )}
       </div>
 
       <div className="group-price">
         <span>Price per member</span>
         <strong>
-          {formatSol(data.pricePerMember)} SOL
+          {formatCurrency(data.pricePerMember, currency)}
         </strong>
       </div>
 
@@ -269,7 +325,58 @@ export default function GroupCard({
         Activation: {formatDate(data.activationDeadline)}
       </div>
 
-      {publicKey && program && !memberLoading && (
+      {usdcData && outstanding !== null && (
+        <div className="escrow-details">
+          <h4>
+            <Lock size={16} />
+            Escrow accounting
+          </h4>
+
+          <div>
+            <span>Total deposited</span>
+            <strong>
+              {formatCurrency(usdcData.totalDeposited, 'USDC')}
+            </strong>
+          </div>
+
+          <div>
+            <span>Total released</span>
+            <strong>
+              {formatCurrency(usdcData.totalReleased, 'USDC')}
+            </strong>
+          </div>
+
+          <div>
+            <span>Total refunded</span>
+            <strong>
+              {formatCurrency(usdcData.totalRefunded, 'USDC')}
+            </strong>
+          </div>
+
+          <div>
+            <span>Outstanding liability</span>
+            <strong>
+              {formatCurrency(outstanding, 'USDC')}
+            </strong>
+          </div>
+
+          <div>
+            <span>Refunded members</span>
+            <strong>
+              {usdcData.refundedMembers} / {data.paidMembers}
+            </strong>
+          </div>
+
+          <div>
+            <span>Vault status</span>
+            <strong>
+              {usdcData.vaultClosed ? 'Closed' : 'Open'}
+            </strong>
+          </div>
+        </div>
+      )}
+
+      {publicKey && program && !memberLoading && !memberError && (
         <div className="group-actions">
           {canJoin && (
             <button
@@ -277,11 +384,14 @@ export default function GroupCard({
               disabled={loading}
               onClick={() => {
                 if (!window.confirm(
-                  `Deposit ${formatSol(data.pricePerMember)} test SOL into escrow? Only join if sharing is permitted by the service.`
+                  `Deposit ${formatCurrency(
+                    data.pricePerMember,
+                    currency
+                  )} into Devnet escrow? Only join if sharing is permitted by the service.`
                 )) return
 
                 void execute(() =>
-                  joinGroup(program, address, publicKey)
+                  joinGroup(program, address, publicKey, currency)
                 )
               }}
             >
@@ -299,7 +409,7 @@ export default function GroupCard({
                 )) return
 
                 void execute(() =>
-                  markActivated(program, address, publicKey)
+                  markActivated(program, address, publicKey, currency)
                 )
               }}
             >
@@ -317,7 +427,7 @@ export default function GroupCard({
                 )) return
 
                 void execute(() =>
-                  confirmAccess(program, address, publicKey)
+                  confirmAccess(program, address, publicKey, currency)
                 )
               }}
             >
@@ -330,10 +440,10 @@ export default function GroupCard({
               className="primary-button"
               disabled={loading}
               onClick={() => void execute(() =>
-                releaseFunds(program, address, publicKey)
+                releaseFunds(program, address, publicKey, currency)
               )}
             >
-              Release funds
+              Release {currency} funds
             </button>
           )}
 
@@ -342,7 +452,7 @@ export default function GroupCard({
               className="secondary-button"
               disabled={loading}
               onClick={() => void execute(() =>
-                cancelGroup(program, address, publicKey)
+                cancelGroup(program, address, publicKey, currency)
               )}
             >
               Cancel group
@@ -354,12 +464,53 @@ export default function GroupCard({
               className="primary-button"
               disabled={loading}
               onClick={() => void execute(() =>
-                refund(program, address, publicKey)
+                refund(program, address, publicKey, currency)
               )}
             >
-              Claim refund
+              Claim {currency} refund
             </button>
           )}
+
+          {canCloseVault && (
+            <button
+              className="secondary-button"
+              disabled={loading}
+              onClick={() => {
+                if (!window.confirm(
+                  'Close the empty USDC vault? The rent deposit will be returned to the organizer.'
+                )) return
+
+                void execute(() =>
+                  closeUsdcVault(
+                    program,
+                    address,
+                    data.organizer,
+                    publicKey
+                  )
+                )
+              }}
+            >
+              <Lock size={16} />
+              Close vault
+            </button>
+          )}
+        </div>
+      )}
+
+      {memberLoading && publicKey && (
+        <p className="muted">Checking membership...</p>
+      )}
+
+      {memberError && (
+        <div className="error-box">
+          {memberError}
+
+          <button
+            className="secondary-button"
+            onClick={() => void loadMember()}
+          >
+            Retry
+          </button>
         </div>
       )}
 

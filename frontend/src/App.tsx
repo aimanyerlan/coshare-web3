@@ -5,17 +5,28 @@ import {
   Link,
 } from 'react-router-dom'
 
+import { useWallet } from '@solana/wallet-adapter-react'
 import { WalletMultiButton } from '@solana/wallet-adapter-react-ui'
 
-import { Plus } from 'lucide-react'
+import { Plus, CircleDollarSign } from 'lucide-react'
 
 import Marketplace from './pages/Marketplace'
 import CreateGroup from './pages/CreateGroup'
 import Profile from './pages/Profile'
 
+import { useUsdcBalance } from './hooks/useUsdcBalance'
+
 import './App.css'
 
 export default function App() {
+  const { connected } = useWallet()
+
+  const {
+    formattedBalance,
+    loading,
+    error,
+  } = useUsdcBalance()
+
   return (
     <>
       <header className="header">
@@ -42,6 +53,24 @@ export default function App() {
           <span className="network-badge">
             Devnet
           </span>
+
+          {connected && (
+            <Link
+              className="header-usdc-balance"
+              to="/profile"
+              title={error || 'Devnet USDC balance'}
+            >
+              <CircleDollarSign size={18} />
+
+              <span>
+                {loading
+                  ? '...'
+                  : error
+                  ? 'Unavailable'
+                  : `${formattedBalance} USDC`}
+              </span>
+            </Link>
+          )}
 
           <WalletMultiButton />
         </div>
@@ -80,7 +109,7 @@ export default function App() {
         </p>
 
         <span>
-          University MVP · Devnet · Test SOL only
+          Devnet · SOL & USDC · Test assets only
         </span>
       </footer>
     </>

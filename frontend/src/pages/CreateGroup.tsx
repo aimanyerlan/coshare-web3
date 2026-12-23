@@ -1,16 +1,24 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
+import { BN } from '@coral-xyz/anchor'
 
 import { useProgram } from '../hooks/useProgram'
-import { createGroup } from '../lib/transactions'
+import {
+  createGroup,
+  toBaseUnits,
+} from '../lib/transactions'
+
+import { formatCurrency } from '../lib/format'
 import { getTransactionUrl } from '../lib/solana'
+import type { Currency } from '../lib/solana'
 
 export default function CreateGroup() {
   const { publicKey } = useWallet()
   const program = useProgram()
 
   const [name, setName] = useState('')
+  const [currency, setCurrency] = useState<Currency>('SOL')
   const [price, setPrice] = useState('0.01')
   const [members, setMembers] = useState(2)
   const [fundingHours, setFundingHours] = useState(24)
@@ -19,6 +27,28 @@ export default function CreateGroup() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [signature, setSignature] = useState('')
+
+  function changeCurrency(value: Currency) {
+    setCurrency(value)
+    setPrice(value === 'SOL' ? '0.01' : '5')
+    setError('')
+    setSignature('')
+  }
+
+  function getTotal(): string {
+    try {
+      if (!Number.isInteger(members) || members < 2 || members > 10) {
+        return '—'
+      }
+
+      const amount = toBaseUnits(price, currency)
+      const total = amount.mul(new BN(members))
+
+      return formatCurrency(total, currency)
+    } catch {
+      return '—'
+    }
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -49,6 +79,8 @@ export default function CreateGroup() {
         throw new Error('Group must have 2–10 members')
       }
 
+      toBaseUnits(price, currency)
+
       if (
         !Number.isFinite(fundingHours) ||
         !Number.isFinite(activationHours) ||
@@ -75,14 +107,14 @@ export default function CreateGroup() {
         price,
         members,
         deadline,
-        activationDeadline
+        activationDeadline,
+        currency
       )
 
       setSignature(result.signature)
       setName('')
     } catch (err) {
       console.error(err)
-
       setError(
         err instanceof Error ? err.message : String(err)
       )
@@ -99,8 +131,8 @@ export default function CreateGroup() {
         <h1>Create a subscription</h1>
 
         <p>
-          Create a group and securely collect payments
-          through Solana escrow.
+          Create a group and securely collect SOL or USDC
+          payments through Solana escrow.
         </p>
       </div>
 
@@ -112,19 +144,65 @@ export default function CreateGroup() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Spotify Family"
+            disabled={loading}
             required
           />
         </label>
 
+        <div className="currency-field">
+          <span>Payment currency</span>
+
+          <div className="currency-options">
+            <button
+              type="button"
+              className={`currency-option ${
+                currency === 'SOL' ? 'selected' : ''
+              }`}
+              aria-pressed={currency === 'SOL'}
+              disabled={loading}
+              onClick={() => changeCurrency('SOL')}
+            >
+              <span className="currency-symbol sol-symbol">
+                ◎
+              </span>
+
+              <div>
+                <strong>SOL</strong>
+                <small>Solana</small>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className={`currency-option ${
+                currency === 'USDC' ? 'selected' : ''
+              }`}
+              aria-pressed={currency === 'USDC'}
+              disabled={loading}
+              onClick={() => changeCurrency('USDC')}
+            >
+              <span className="currency-symbol usdc-symbol">
+                $
+              </span>
+
+              <div>
+                <strong>USDC</strong>
+                <small>USD Coin</small>
+              </div>
+            </button>
+          </div>
+        </div>
+
         <label>
-          Price per member (SOL)
+          Price per member ({currency})
 
           <input
-            type="number"
-            min="0.000000001"
-            step="0.000000001"
+            type="text"
+            inputMode="decimal"
             value={price}
             onChange={(e) => setPrice(e.target.value)}
+            placeholder={currency === 'SOL' ? '0.01' : '5'}
+            disabled={loading}
             required
           />
         </label>
@@ -138,6 +216,7 @@ export default function CreateGroup() {
             max="10"
             value={members}
             onChange={(e) => setMembers(Number(e.target.value))}
+            disabled={loading}
             required
           />
         </label>
@@ -154,6 +233,7 @@ export default function CreateGroup() {
             onChange={(e) =>
               setFundingHours(Number(e.target.value))
             }
+            disabled={loading}
             required
           />
         </label>
@@ -170,25 +250,35 @@ export default function CreateGroup() {
             onChange={(e) =>
               setActivationHours(Number(e.target.value))
             }
+            disabled={loading}
             required
           />
         </label>
 
         <div className="total-box">
           <span>Total funding target</span>
-
-          <strong>
-            {(Number(price) * members).toFixed(9)
-              .replace(/0+$/, '')
-              .replace(/\.$/, '')} SOL
-          </strong>
+          <strong>{getTotal()}</strong>
         </div>
 
         <div className="info-box">
           Funds are held in escrow until all members
           confirm subscription access.
+
+          {currency === 'USDC' && (
+            <p>
+              USDC payments use the SPL Token Program.
+              You still need SOL for network fees and
+              account creation.
+            </p>
+          )}
+
+          <p>
+            Creating a group does not automatically
+            register you as a paying member.
+          </p>
+
           Only share subscriptions where the service
-          permits sharing.
+          permits sharing. Devnet test assets only.
         </div>
 
         {error && (
@@ -216,7 +306,7 @@ export default function CreateGroup() {
         >
           {loading
             ? 'Creating subscription...'
-            : 'Create subscription'}
+            : `Create ${currency} subscription`}
         </button>
       </form>
     </section>
