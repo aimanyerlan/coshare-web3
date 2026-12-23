@@ -40,6 +40,12 @@ describe("CoShare Web3", () => {
   const systemProgram =
     anchor.web3.SystemProgram.programId;
 
+  const treasury = new anchor.web3.PublicKey("CQCZKy1Z8NaY7xAkZuB9zh8QAwWjZW2qU58FyRRLNRTD");
+  function feePda(group: anchor.web3.PublicKey) {
+    return anchor.web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("fee"), group.toBuffer()], program.programId
+    )[0];
+  }
   const baseId = Date.now();
 
   // Generate Group and Vault PDAs
@@ -269,6 +275,7 @@ describe("CoShare Web3", () => {
       .accountsStrict({
         group: data.group,
         vault: data.vault,
+        feeConfig: feePda(data.group),
         organizer,
         systemProgram,
       })
@@ -335,13 +342,17 @@ describe("CoShare Web3", () => {
 
   // Release funds helper
   async function releaseFunds(
-    data: ReturnType<typeof deriveGroup>
+    data: ReturnType<typeof deriveGroup>,
+    destination = treasury,
+    config = feePda(data.group)
   ) {
     return program.methods
       .releaseFunds()
       .accountsStrict({
         group: data.group,
         vault: data.vault,
+        feeConfig: config,
+        treasury: destination,
         organizer,
       })
       .signers([organizerWallet])
@@ -382,20 +393,39 @@ describe("CoShare Web3", () => {
       .rpc(rpcOptions);
   }
 
-  // Prepare test wallets
+  const endpoint = new URL(connection.rpcEndpoint);
+
   before(async () => {
+    const endpoint = new URL(connection.rpcEndpoint);
+
+    console.log("SOL RPC:", connection.rpcEndpoint);
+
+    if (
+      ![
+        "localhost",
+        "127.0.0.1",
+        "0.0.0.0",
+        "[::1]",
+      ].includes(endpoint.hostname)
+    ) {
+      throw new Error("Local validator only");
+    }
+
     await fundWallet(organizer, 5);
     await fundWallet(user1.publicKey, 2);
     await fundWallet(user2.publicKey, 2);
     await fundWallet(outsider.publicKey, 2);
+    await fundWallet(treasury, 1);
 
-    console.log("Organizer:", organizer.toBase58());
-    console.log("User 1:", user1.publicKey.toBase58());
-    console.log("User 2:", user2.publicKey.toBase58());
-    console.log(
-      "Outsider:",
-      outsider.publicKey.toBase58()
+    console.log("Organizer balance:",
+      await connection.getBalance(organizer, "confirmed")
     );
+
+    console.log("Treasury balance:",
+      await connection.getBalance(treasury, "confirmed")
+    );
+
+    console.log("Local SOL test wallets prepared");
   });
 
   // TEST 1
@@ -617,6 +647,12 @@ describe("CoShare Web3", () => {
       .to.equal(maxMembers);
   });
 
+  it("Rejects substituted SOL treasury", async () => {
+    await expectFailure(() => releaseFunds(main, outsider.publicKey), ["Unauthorized", "ConstraintAddress"]);
+  });
+  it("Rejects substituted SOL fee config", async () => {
+    await expectFailure(() => releaseFunds(main, treasury, feePda(refundGroup.group)), ["ConstraintSeeds"]);
+  });
   // TEST 11
   it("Releases funds to the organizer", async () => {
     const tx = await releaseFunds(main);
@@ -635,7 +671,8 @@ describe("CoShare Web3", () => {
     );
 
     expect(vaultChange).to.equal(-totalAmount);
-    expect(organizerChange).to.equal(totalAmount);
+    expect(organizerChange).to.equal(totalAmount * 0.95);
+    expect(await getBalanceChange(tx, treasury)).to.equal(totalAmount * 0.05);
 
     const group =
       await program.account.group.fetch(main.group);
@@ -659,7 +696,7 @@ describe("CoShare Web3", () => {
     expect(vaultAccount!.lamports)
       .to.equal(rentExemptBalance);
 
-    console.log("Released: 0.2 SOL");
+    console.log("Released: 0.19 SOL; fee: 0.01 SOL");
   });
 
   // TEST 12

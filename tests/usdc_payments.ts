@@ -1,38 +1,14 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Program, BN } from "@coral-xyz/anchor";
-import { expect } from "chai";
-
-import {
-  Keypair,
-  PublicKey,
-  SystemProgram,
-  LAMPORTS_PER_SOL,
-  Transaction,
-} from "@solana/web3.js";
-
-import {
-  TOKEN_PROGRAM_ID,
-  ASSOCIATED_TOKEN_PROGRAM_ID,
-  getAssociatedTokenAddressSync,
-  getOrCreateAssociatedTokenAccount,
-  getAccount,
-  getMint,
-  mintTo,
-  closeAccount,
-  transfer,
-  createTransferInstruction,
-  createAssociatedTokenAccountIdempotentInstruction,
-} from "@solana/spl-token";
-
 import { CoshareWeb3 } from "../target/types/coshare_web3";
+import { expect } from "chai";
+import { PublicKey, Keypair, Transaction, SystemProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, getAccount, getMint, mintTo, closeAccount, transfer, createTransferInstruction } from "@solana/spl-token";
 
-describe("CoShare Web3 — USDC Escrow", function () {
-  this.timeout(1000000);
-
-    const envProvider = anchor.AnchorProvider.env();
-
-    const provider = new anchor.AnchorProvider(
-    envProvider.connection,
+describe("USDC payments", () => {
+  const envProvider = anchor.AnchorProvider.env();
+  const provider = new anchor.AnchorProvider(
+  envProvider.connection,
     envProvider.wallet,
     {
         commitment: "confirmed",
@@ -53,6 +29,10 @@ describe("CoShare Web3 — USDC Escrow", function () {
     "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
   );
 
+  const treasury = new PublicKey("CQCZKy1Z8NaY7xAkZuB9zh8QAwWjZW2qU58FyRRLNRTD");
+  function feePda(group: PublicKey) {
+    return PublicKey.findProgramAddressSync([Buffer.from("fee"), group.toBuffer()], program.programId)[0];
+  }
   const PRICE = 5_000_000;
   const INITIAL_BALANCE = 100_000_000;
 
@@ -249,6 +229,7 @@ describe("CoShare Web3 — USDC Escrow", function () {
         group,
         mint: USDC_MINT,
         vault,
+        feeConfig: feePda(group),
         organizer: organizer.publicKey,
         tokenProgram: TOKEN_PROGRAM_ID,
         associatedTokenProgram:
@@ -322,13 +303,16 @@ describe("CoShare Web3 — USDC Escrow", function () {
       .rpc({ commitment: "confirmed" });
   }
 
-  async function release(testGroup: TestGroup) {
+  async function release(testGroup: TestGroup, destination = treasury, config = feePda(testGroup.group)) {
     return program.methods
       .releaseUsdcFunds()
       .accountsStrict({
         group: testGroup.group,
         mint: USDC_MINT,
         vault: testGroup.vault,
+        feeConfig: config,
+        treasury: destination,
+        treasuryTokenAccount: ata(destination),
         organizerTokenAccount: ata(
           organizer.publicKey
         ),
@@ -461,6 +445,7 @@ describe("CoShare Web3 — USDC Escrow", function () {
       }
     }
 
+    await createAta(treasury);
     console.log("Local USDC test wallets prepared");
   });
 
@@ -610,6 +595,12 @@ describe("CoShare Web3 — USDC Escrow", function () {
       ).to.equal(2);
     });
 
+    it("Rejects substituted USDC treasury", async () => {
+      await expectFailure(() => release(group, outsider.publicKey), "Unauthorized");
+    });
+    it("Rejects substituted USDC fee config", async () => {
+      await expectFailure(() => release(group, treasury, feePda(outsider.publicKey)), "ConstraintSeeds");
+    });
     it("Recreates organizer ATA and releases exact USDC", async () => {
       await closeAccount(
         connection,
@@ -628,7 +619,9 @@ describe("CoShare Web3 — USDC Escrow", function () {
         )
       ).to.equal(null);
 
+      const treasuryBefore = await tokenBalance(ata(treasury));
       await release(group);
+      expect((await tokenBalance(ata(treasury)) - treasuryBefore).toString()).to.equal("500000");
 
       expect(
         (
@@ -636,7 +629,7 @@ describe("CoShare Web3 — USDC Escrow", function () {
             ata(organizer.publicKey)
           )
         ).toString()
-      ).to.equal((PRICE * 2).toString());
+      ).to.equal((PRICE * 2 * 0.95).toString());
 
       expect(
         (await tokenBalance(group.vault)).toString()
@@ -1006,7 +999,7 @@ describe("CoShare Web3 — USDC Escrow", function () {
       );
 
       expect((after - before).toString()).to.equal(
-        (PRICE * 2).toString()
+        (PRICE * 2 * 0.95).toString()
       );
 
       expect(
