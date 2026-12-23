@@ -26,6 +26,10 @@ pub enum GroupStatus {
     AwaitingConfirmation,
     Completed,
     Cancelled,
+    UnderReview,
+    Disputed,
+    OptimisticOpen,
+    OptimisticFunded,
 }
 
 #[account]
@@ -94,5 +98,40 @@ pub struct UsdcMember {
     pub amount_paid: u64,
     pub confirmed: bool,
     pub refunded: bool,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct ReviewState {
+    pub group: Pubkey,
+    pub arbitrator: Pubkey,
+
+    pub activated_at: i64,
+    pub review_deadline: i64,
+
+    pub reported_by: Pubkey,
+    pub reported_at: i64,
+    pub dispute_deadline: i64,
+
+    pub resolution: DisputeResolution,
+
+    pub bump: u8,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, PartialEq, Eq, InitSpace)]
+pub enum DisputeResolution {
+    None,
+    Pending,
+    ReleaseToOrganizer,
+    RefundMembers,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Complaint {
+    pub group: Pubkey,
+    pub reporter: Pubkey,
+    pub reported_at: i64,
     pub bump: u8,
 }

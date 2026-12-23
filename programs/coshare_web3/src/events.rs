@@ -82,3 +82,34 @@ pub struct UsdcVaultClosed {
     pub returned_lamports: u64,
     pub timestamp: i64,
 }
+
+#[event]
+pub struct ReviewStarted {
+    pub group: Pubkey,
+    pub organizer: Pubkey,
+    pub activated_at: i64,
+    pub review_deadline: i64,
+}
+
+#[event]
+pub struct ProblemReported {
+    pub group: Pubkey,
+    pub reporter: Pubkey,
+    pub reported_at: i64,
+    pub dispute_deadline: i64,
+}
+
+#[event]
+pub struct DisputeResolved {
+    pub group: Pubkey,
+    pub arbitrator: Pubkey,
+    pub refund_members: bool,
+    pub timestamp: i64,
+}
+
+#[event]
+pub struct DisputeExpired {
+    pub group: Pubkey,
+    pub caller: Pubkey,
+    pub timestamp: i64,
+}

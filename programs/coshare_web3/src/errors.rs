@@ -82,4 +82,40 @@ pub enum CoShareError {
 
     #[msg("Vault balance is below outstanding liabilities")]
     VaultInsolvent,
+
+    #[msg("The 24-hour review period has not ended")]
+    ReviewPeriodActive,
+
+    #[msg("The review period has already ended")]
+    ReviewPeriodEnded,
+
+    #[msg("A dispute has already been opened")]
+    DisputeAlreadyOpened,
+
+    #[msg("The group has an unresolved dispute")]
+    UnresolvedDispute,
+
+    #[msg("No active dispute exists")]
+    NoActiveDispute,
+
+    #[msg("Only the authorized arbitrator can resolve disputes")]
+    UnauthorizedArbitrator,
+
+    #[msg("The dispute resolution deadline has passed")]
+    DisputeDeadlinePassed,
+
+    #[msg("The dispute resolution deadline has not passed")]
+    DisputeDeadlineNotPassed,
+
+    #[msg("Invalid dispute resolution")]
+    InvalidDisputeResolution,
+
+    #[msg("Invalid arbitrator")]
+    InvalidArbitrator,
+
+    #[msg("Invalid review state")]
+    InvalidReviewState,
+
+    #[msg("Legacy confirmation is not available for this group")]
+    LegacyConfirmationDisabled,
 }
