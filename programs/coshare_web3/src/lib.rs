@@ -20,6 +20,57 @@ declare_id!("GyATe8zmnSQ54Dc4HhLRZrZLJUbWf4av1rUJYiNcPHJt");
 pub mod coshare_web3 {
     use super::*;
 
+    pub fn create_optimistic_group(
+        ctx: Context<CreateOptimisticGroup>,
+        group_id: u64,
+        name: String,
+        price_per_member: u64,
+        max_members: u8,
+        deadline: i64,
+        activation_deadline: i64,
+    ) -> Result<()> {
+        optimistic_sol::handle_create_optimistic_group(
+            ctx,
+            group_id,
+            name,
+            price_per_member,
+            max_members,
+            deadline,
+            activation_deadline,
+        )
+    }
+
+    pub fn join_optimistic_group(ctx: Context<JoinOptimisticGroup>) -> Result<()> {
+        optimistic_sol::handle_join_optimistic_group(ctx)
+    }
+
+    pub fn activate_optimistic_group(ctx: Context<ActivateOptimisticGroup>) -> Result<()> {
+        optimistic_sol::handle_activate_optimistic_group(ctx)
+    }
+
+    pub fn report_sol_problem(ctx: Context<ReportSolProblem>) -> Result<()> {
+        optimistic_sol::handle_report_sol_problem(ctx)
+    }
+
+    pub fn resolve_sol_dispute(
+        ctx: Context<ResolveSolDispute>,
+        refund_members: bool,
+    ) -> Result<()> {
+        optimistic_sol::handle_resolve_sol_dispute(ctx, refund_members)
+    }
+
+    pub fn expire_sol_dispute(ctx: Context<ExpireSolDispute>) -> Result<()> {
+        optimistic_sol::handle_expire_sol_dispute(ctx)
+    }
+
+    pub fn release_optimistic_funds(ctx: Context<ReleaseOptimisticFunds>) -> Result<()> {
+        optimistic_sol::handle_release_optimistic_funds(ctx)
+    }
+
+    pub fn cancel_optimistic_group(ctx: Context<CancelOptimisticGroup>) -> Result<()> {
+        optimistic_sol::handle_cancel_optimistic_group(ctx)
+    }
+
     pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
         msg!("Greetings from: {:?}", ctx.program_id);
         Ok(())
