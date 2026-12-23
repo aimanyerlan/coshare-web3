@@ -46,4 +46,40 @@ pub enum CoShareError {
 
     #[msg("Arithmetic overflow")]
     ArithmeticOverflow,
+
+    #[msg("Invalid USDC mint address")]
+    InvalidMint,
+
+    #[msg("USDC must have 6 decimals")]
+    InvalidDecimals,
+
+    #[msg("Invalid token account owner")]
+    InvalidTokenOwner,
+
+    #[msg("Insufficient token balance")]
+    InsufficientTokenBalance,
+
+    #[msg("Token vault has already been closed")]
+    VaultAlreadyClosed,
+
+    #[msg("Group has not reached a terminal status")]
+    GroupNotSettled,
+
+    #[msg("Not all members have received refunds")]
+    PendingRefunds,
+
+    #[msg("Token vault still contains tokens")]
+    VaultNotEmpty,
+
+    #[msg("Invalid refund counter")]
+    InvalidRefundCounter,
+
+    #[msg("Invalid financial accounting state")]
+    InvalidAccounting,
+
+    #[msg("Outstanding financial liabilities remain")]
+    OutstandingLiabilities,
+
+    #[msg("Vault balance is below outstanding liabilities")]
+    VaultInsolvent,
 }

@@ -2,10 +2,14 @@ use anchor_lang::prelude::*;
 use anchor_lang::system_program::{self, Transfer};
 
 pub mod errors;
+pub mod events;
 pub mod state;
+pub mod usdc;
 
 pub use errors::*;
+pub use events::*;
 pub use state::*;
+pub use usdc::*;
 
 declare_id!("GyATe8zmnSQ54Dc4HhLRZrZLJUbWf4av1rUJYiNcPHJt");
 
@@ -16,6 +20,54 @@ pub mod coshare_web3 {
     pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
         msg!("Greetings from: {:?}", ctx.program_id);
         Ok(())
+    }
+
+    pub fn create_usdc_group(
+        ctx: Context<CreateUsdcGroup>,
+        group_id: u64,
+        name: String,
+        price_per_member: u64,
+        max_members: u8,
+        deadline: i64,
+        activation_deadline: i64,
+    ) -> Result<()> {
+        usdc::handle_create_usdc_group(
+            ctx,
+            group_id,
+            name,
+            price_per_member,
+            max_members,
+            deadline,
+            activation_deadline,
+        )
+    }
+
+    pub fn join_usdc_group(ctx: Context<JoinUsdcGroup>) -> Result<()> {
+        usdc::handle_join_usdc_group(ctx)
+    }
+
+    pub fn mark_usdc_activated(ctx: Context<MarkUsdcActivated>) -> Result<()> {
+        usdc::handle_mark_usdc_activated(ctx)
+    }
+
+    pub fn confirm_usdc_access(ctx: Context<ConfirmUsdcAccess>) -> Result<()> {
+        usdc::handle_confirm_usdc_access(ctx)
+    }
+
+    pub fn release_usdc_funds(ctx: Context<ReleaseUsdcFunds>) -> Result<()> {
+        usdc::handle_release_usdc_funds(ctx)
+    }
+
+    pub fn cancel_usdc_group(ctx: Context<CancelUsdcGroup>) -> Result<()> {
+        usdc::handle_cancel_usdc_group(ctx)
+    }
+
+    pub fn refund_usdc(ctx: Context<RefundUsdc>) -> Result<()> {
+        usdc::handle_refund_usdc(ctx)
+    }
+
+    pub fn close_usdc_vault(ctx: Context<CloseUsdcVault>) -> Result<()> {
+        usdc::handle_close_usdc_vault(ctx)
     }
 
     pub fn create_group(
