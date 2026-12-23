@@ -96,3 +96,12 @@ pub struct UsdcMember {
     pub refunded: bool,
     pub bump: u8,
 }
+
+#[account]
+#[derive(InitSpace)]
+pub struct FeeConfig {
+    pub group: Pubkey,
+    pub treasury: Pubkey,
+    pub fee_bps: u16,
+    pub bump: u8,
+}

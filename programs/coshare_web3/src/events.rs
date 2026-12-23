@@ -82,3 +82,15 @@ pub struct UsdcVaultClosed {
     pub returned_lamports: u64,
     pub timestamp: i64,
 }
+
+#[event]
+pub struct PlatformFeeCollected {
+    pub group: Pubkey,
+    pub treasury: Pubkey,
+    pub organizer: Pubkey,
+    pub mint: Option<Pubkey>,
+    pub total_amount: u64,
+    pub organizer_amount: u64,
+    pub fee_amount: u64,
+    pub timestamp: i64,
+}

@@ -5,6 +5,7 @@ pub mod errors;
 pub mod events;
 pub mod state;
 pub mod usdc;
+pub mod fees;
 
 pub use errors::*;
 pub use events::*;
