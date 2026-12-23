@@ -123,6 +123,13 @@ pub mod coshare_web3 {
         vault.group = group.key();
         vault.bump = ctx.bumps.vault;
 
+        let fee_config = &mut ctx.accounts.fee_config;
+
+        fee_config.group = group.key();
+        fee_config.treasury = fees::TREASURY;
+        fee_config.fee_bps = fees::FEE_BPS as u16;
+        fee_config.bump = ctx.bumps.fee_config;
+
         msg!("Subscription group created successfully");
 
         Ok(())
@@ -253,17 +260,91 @@ pub mod coshare_web3 {
             CoShareError::NotAllConfirmed
         );
 
+        require!(
+            group.paid_members == group.max_members,
+            CoShareError::InvalidAccounting
+        );
+
         let amount = group
             .price_per_member
             .checked_mul(group.paid_members as u64)
             .ok_or(CoShareError::ArithmeticOverflow)?;
 
+        let config_info = ctx.accounts.fee_config.to_account_info();
+
+        let (organizer_amount, fee_amount) =
+            if config_info.owner == &crate::ID {
+                let data = config_info.try_borrow_data()?;
+                let mut bytes: &[u8] = &data;
+                let config = FeeConfig::try_deserialize(&mut bytes)?;
+
+                require_keys_eq!(
+                    config.group,
+                    group.key(),
+                    CoShareError::InvalidAccounting
+                );
+
+                require_keys_eq!(
+                    config.treasury,
+                    fees::TREASURY,
+                    CoShareError::Unauthorized
+                );
+
+                require!(
+                    config.fee_bps == fees::FEE_BPS as u16,
+                    CoShareError::InvalidAccounting
+                );
+
+                fees::calculate_fee(amount)?
+            } else {
+                require!(
+                    config_info.owner == &system_program::ID
+                        && config_info.data_is_empty(),
+                    CoShareError::InvalidAccounting
+                );
+
+                // Legacy group without platform fee.
+                (amount, 0)
+            };
+
+        let rent_minimum = Rent::get()?.minimum_balance(
+            ctx.accounts.vault.to_account_info().data_len()
+        );
+
+        let required_balance = amount
+            .checked_add(rent_minimum)
+            .ok_or(CoShareError::ArithmeticOverflow)?;
+
+        require!(
+            ctx.accounts.vault.to_account_info().lamports()
+                >= required_balance,
+            CoShareError::VaultInsolvent
+        );
+
         ctx.accounts.vault.sub_lamports(amount)?;
-        ctx.accounts.organizer.add_lamports(amount)?;
+
+        ctx.accounts.organizer.add_lamports(organizer_amount)?;
+
+        if fee_amount > 0 {
+            ctx.accounts.treasury.add_lamports(fee_amount)?;
+
+            emit!(PlatformFeeCollected {
+                group: group.key(),
+                treasury: ctx.accounts.treasury.key(),
+                organizer: group.organizer,
+                mint: None,
+                total_amount: amount,
+                organizer_amount,
+                fee_amount,
+                timestamp: Clock::get()?.unix_timestamp,
+            });
+        }
 
         group.status = GroupStatus::Completed;
 
-        msg!("Funds released: {} lamports", amount);
+        msg!("Total released: {} lamports", amount);
+        msg!("Organizer received: {} lamports", organizer_amount);
+        msg!("Platform fee: {} lamports", fee_amount);
 
         Ok(())
     }
@@ -355,6 +436,15 @@ pub struct CreateGroup<'info> {
         bump
     )]
     pub vault: Account<'info, Vault>,
+
+    #[account(
+        init,
+        payer = organizer,
+        space = 8 + FeeConfig::INIT_SPACE,
+        seeds = [b"fee", group.key().as_ref()],
+        bump
+    )]
+    pub fee_config: Account<'info, FeeConfig>,
 
     #[account(mut)]
     pub organizer: Signer<'info>,
@@ -452,34 +542,51 @@ pub struct ConfirmAccess<'info> {
     pub user: Signer<'info>,
 }
 
-#[derive(Accounts)]
-pub struct ReleaseFunds<'info> {
-    #[account(
-        mut,
-        seeds = [
-            b"group",
-            group.organizer.as_ref(),
-            group.group_id.to_le_bytes().as_ref()
-        ],
-        bump = group.bump,
-        has_one = organizer @ CoShareError::Unauthorized
-    )]
-    pub group: Account<'info, Group>,
+    #[derive(Accounts)]
+    pub struct ReleaseFunds<'info> {
+        #[account(
+            mut,
+            seeds = [
+                b"group",
+                group.organizer.as_ref(),
+                group.group_id.to_le_bytes().as_ref()
+            ],
+            bump = group.bump,
+            has_one = organizer @ CoShareError::Unauthorized
+        )]
+        pub group: Account<'info, Group>,
 
-    #[account(
-        mut,
-        seeds = [
-            b"vault",
-            group.key().as_ref()
-        ],
-        bump = vault.bump,
-        has_one = group
-    )]
-    pub vault: Account<'info, Vault>,
+        #[account(
+            mut,
+            seeds = [
+                b"vault",
+                group.key().as_ref()
+            ],
+            bump = vault.bump,
+            has_one = group
+        )]
+        pub vault: Account<'info, Vault>,
 
-    #[account(mut)]
-    pub organizer: Signer<'info>,
-}
+        /// CHECK: Canonical PDA address is validated by seeds.
+        /// Existing configuration is validated in the handler.
+        #[account(
+            seeds = [
+                b"fee",
+                group.key().as_ref()
+            ],
+            bump
+        )]
+        pub fee_config: UncheckedAccount<'info>,
+
+        #[account(
+            mut,
+            address = fees::TREASURY @ CoShareError::Unauthorized
+        )]
+        pub treasury: SystemAccount<'info>,
+
+        #[account(mut)]
+        pub organizer: Signer<'info>,
+    }
 
 #[derive(Accounts)]
 pub struct CancelGroup<'info> {

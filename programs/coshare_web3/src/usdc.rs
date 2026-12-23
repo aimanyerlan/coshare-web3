@@ -8,6 +8,7 @@ use anchor_spl::{
 use crate::errors::CoShareError;
 use crate::events::*;
 use crate::state::*;
+use crate::fees;
 
 pub const USDC_MINT: Pubkey = pubkey!("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
 
@@ -67,6 +68,13 @@ pub fn handle_create_usdc_group(
     group.total_refunded = 0;
     group.total_released = 0;
 
+    let fee_config = &mut ctx.accounts.fee_config;
+
+    fee_config.group = group.key();
+    fee_config.treasury = fees::TREASURY;
+    fee_config.fee_bps = fees::FEE_BPS as u16;
+    fee_config.bump = ctx.bumps.fee_config;
+
     msg!("USDC subscription group created");
     msg!("Token vault: {}", ctx.accounts.vault.key());
 
@@ -119,6 +127,15 @@ pub struct CreateUsdcGroup<'info> {
         token::authority = group
     )]
     pub vault: Account<'info, TokenAccount>,
+
+    #[account(
+        init,
+        payer = organizer,
+        space = 8 + FeeConfig::INIT_SPACE,
+        seeds = [b"fee", group.key().as_ref()],
+        bump
+    )]
+    pub fee_config: Account<'info, FeeConfig>,
 
     #[account(mut)]
     pub organizer: Signer<'info>,
@@ -393,7 +410,9 @@ pub struct ConfirmUsdcAccess<'info> {
     pub user: Signer<'info>,
 }
 
-pub fn handle_release_usdc_funds(ctx: Context<ReleaseUsdcFunds>) -> Result<()> {
+pub fn handle_release_usdc_funds(
+    ctx: Context<ReleaseUsdcFunds>,
+) -> Result<()> {
     let group = &mut ctx.accounts.group;
 
     require!(
@@ -406,25 +425,67 @@ pub fn handle_release_usdc_funds(ctx: Context<ReleaseUsdcFunds>) -> Result<()> {
         CoShareError::NotAllConfirmed
     );
 
+    require!(
+        group.paid_members == group.max_members,
+        CoShareError::InvalidAccounting
+    );
+
     let amount = group
         .price_per_member
         .checked_mul(group.paid_members as u64)
         .ok_or(CoShareError::ArithmeticOverflow)?;
 
-    require!(
-        ctx.accounts.vault.amount >= amount,
-        CoShareError::InsufficientTokenBalance
-    );
-
     let liability = group.outstanding_liability()?;
 
-    require!(liability == amount, CoShareError::InvalidAccounting);
+    require!(
+        liability == amount,
+        CoShareError::InvalidAccounting
+    );
 
     require!(
         ctx.accounts.vault.amount >= liability,
         CoShareError::VaultInsolvent
     );
 
+    // Read platform fee configuration.
+    let config_info = ctx.accounts.fee_config.to_account_info();
+
+    let (organizer_amount, fee_amount) =
+        if config_info.owner == &crate::ID {
+            let data = config_info.try_borrow_data()?;
+            let mut bytes: &[u8] = &data;
+            let config = FeeConfig::try_deserialize(&mut bytes)?;
+
+            require_keys_eq!(
+                config.group,
+                group.key(),
+                CoShareError::InvalidAccounting
+            );
+
+            require_keys_eq!(
+                config.treasury,
+                fees::TREASURY,
+                CoShareError::Unauthorized
+            );
+
+            require!(
+                config.fee_bps == fees::FEE_BPS as u16,
+                CoShareError::InvalidAccounting
+            );
+
+            fees::calculate_fee(amount)?
+        } else {
+            require!(
+                config_info.owner == &anchor_lang::system_program::ID
+                    && config_info.data_is_empty(),
+                CoShareError::InvalidAccounting
+            );
+
+            // Legacy groups have no platform fee.
+            (amount, 0)
+        };
+
+    // Group PDA signs token transfers.
     let group_id = group.group_id.to_le_bytes();
     let bump = [group.bump];
 
@@ -437,29 +498,62 @@ pub fn handle_release_usdc_funds(ctx: Context<ReleaseUsdcFunds>) -> Result<()> {
 
     let signer_seeds = &[seeds];
 
-    let cpi_accounts = TransferChecked {
+    // Transfer organizer's share.
+    let organizer_transfer = TransferChecked {
         from: ctx.accounts.vault.to_account_info(),
         mint: ctx.accounts.mint.to_account_info(),
         to: ctx.accounts.organizer_token_account.to_account_info(),
         authority: group.to_account_info(),
     };
 
-    let cpi_context = CpiContext::new_with_signer(
-        ctx.accounts.token_program.to_account_info(),
-        cpi_accounts,
-        signer_seeds,
-    );
+    token::transfer_checked(
+        CpiContext::new_with_signer(
+            ctx.accounts.token_program.to_account_info(),
+            organizer_transfer,
+            signer_seeds,
+        ),
+        organizer_amount,
+        USDC_DECIMALS,
+    )?;
 
-    token::transfer_checked(cpi_context, amount, USDC_DECIMALS)?;
+    // Transfer platform commission.
+    if fee_amount > 0 {
+        let treasury_transfer = TransferChecked {
+            from: ctx.accounts.vault.to_account_info(),
+            mint: ctx.accounts.mint.to_account_info(),
+            to: ctx.accounts.treasury_token_account.to_account_info(),
+            authority: group.to_account_info(),
+        };
 
+        token::transfer_checked(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                treasury_transfer,
+                signer_seeds,
+            ),
+            fee_amount,
+            USDC_DECIMALS,
+        )?;
+
+        emit!(PlatformFeeCollected {
+            group: group.key(),
+            treasury: ctx.accounts.treasury.key(),
+            organizer: group.organizer,
+            mint: Some(group.mint),
+            total_amount: amount,
+            organizer_amount,
+            fee_amount,
+            timestamp: Clock::get()?.unix_timestamp,
+        });
+    }
+
+    // Record the entire amount leaving the vault.
     group.total_released = group
         .total_released
         .checked_add(amount)
         .ok_or(CoShareError::ArithmeticOverflow)?;
 
     group.status = GroupStatus::Completed;
-
-    msg!("USDC funds released: {} base units", amount);
 
     emit!(UsdcFundsReleased {
         group: group.key(),
@@ -468,6 +562,10 @@ pub fn handle_release_usdc_funds(ctx: Context<ReleaseUsdcFunds>) -> Result<()> {
         total_released: group.total_released,
         timestamp: Clock::get()?.unix_timestamp,
     });
+
+    msg!("Total released: {}", amount);
+    msg!("Organizer received: {}", organizer_amount);
+    msg!("Platform fee: {}", fee_amount);
 
     Ok(())
 }
@@ -506,6 +604,30 @@ pub struct ReleaseUsdcFunds<'info> {
         token::authority = group
     )]
     pub vault: Account<'info, TokenAccount>,
+
+    /// CHECK: Canonical fee PDA is validated by seeds.
+    /// Configuration data is validated in the handler.
+    #[account(
+        seeds = [
+            b"fee",
+            group.key().as_ref()
+        ],
+        bump
+    )]
+    pub fee_config: UncheckedAccount<'info>,
+
+    #[account(
+        address = fees::TREASURY @ CoShareError::Unauthorized
+    )]
+    pub treasury: SystemAccount<'info>,
+
+    #[account(
+        init_if_needed,
+        payer = organizer,
+        associated_token::mint = mint,
+        associated_token::authority = treasury
+    )]
+    pub treasury_token_account: Account<'info, TokenAccount>,
 
     #[account(
         init_if_needed,
