@@ -437,6 +437,26 @@ export type CoshareWeb3 = {
           }
         },
         {
+          "name": "feeConfig",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "group"
+              }
+            ]
+          }
+        },
+        {
           "name": "organizer",
           "writable": true,
           "signer": true
@@ -539,6 +559,26 @@ export type CoshareWeb3 = {
                   117,
                   108,
                   116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "group"
+              }
+            ]
+          }
+        },
+        {
+          "name": "feeConfig",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101
                 ]
               },
               {
@@ -1425,6 +1465,33 @@ export type CoshareWeb3 = {
           }
         },
         {
+          "name": "feeConfig",
+          "docs": [
+            "Existing configuration is validated in the handler."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "group"
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "address": "CQCZKy1Z8NaY7xAkZuB9zh8QAwWjZW2qU58FyRRLNRTD"
+        },
+        {
           "name": "organizer",
           "writable": true,
           "signer": true,
@@ -1510,6 +1577,122 @@ export type CoshareWeb3 = {
                 "path": "group"
               }
             ]
+          }
+        },
+        {
+          "name": "feeConfig",
+          "docs": [
+            "Configuration data is validated in the handler."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "group"
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "address": "CQCZKy1Z8NaY7xAkZuB9zh8QAwWjZW2qU58FyRRLNRTD"
+        },
+        {
+          "name": "treasuryTokenAccount",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "treasury"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
           }
         },
         {
@@ -1628,6 +1811,19 @@ export type CoshareWeb3 = {
   ],
   "accounts": [
     {
+      "name": "feeConfig",
+      "discriminator": [
+        143,
+        52,
+        146,
+        187,
+        219,
+        123,
+        76,
+        155
+      ]
+    },
+    {
       "name": "group",
       "discriminator": [
         209,
@@ -1694,6 +1890,19 @@ export type CoshareWeb3 = {
     }
   ],
   "events": [
+    {
+      "name": "platformFeeCollected",
+      "discriminator": [
+        44,
+        79,
+        0,
+        185,
+        164,
+        86,
+        134,
+        83
+      ]
+    },
     {
       "name": "usdcAccessConfirmed",
       "discriminator": [
@@ -1951,6 +2160,30 @@ export type CoshareWeb3 = {
   ],
   "types": [
     {
+      "name": "feeConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "group",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "feeBps",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "group",
       "type": {
         "kind": "struct",
@@ -2057,6 +2290,48 @@ export type CoshareWeb3 = {
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "platformFeeCollected",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "group",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "organizer",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": {
+              "option": "pubkey"
+            }
+          },
+          {
+            "name": "totalAmount",
+            "type": "u64"
+          },
+          {
+            "name": "organizerAmount",
+            "type": "u64"
+          },
+          {
+            "name": "feeAmount",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
           }
         ]
       }

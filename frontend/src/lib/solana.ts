@@ -34,3 +34,10 @@ export function getTransactionUrl(signature: string) {
 export function getAccountUrl(address: string) {
   return `${EXPLORER_URL}/address/${address}?cluster=${NETWORK}`
 }
+
+export const TREASURY = new PublicKey(
+  'CQCZKy1Z8NaY7xAkZuB9zh8QAwWjZW2qU58FyRRLNRTD'
+)
+
+export const FEE_BPS = 500
+export const BPS_DENOMINATOR = 10_000

@@ -91,3 +91,13 @@ export function getUsdcAta(owner: PublicKey) {
     ASSOCIATED_TOKEN_PROGRAM_ID
   )
 }
+
+export function getFeeConfigPda(group: PublicKey) {
+  return PublicKey.findProgramAddressSync(
+    [
+      Buffer.from('fee'),
+      group.toBuffer(),
+    ],
+    PROGRAM_ID
+  )[0]
+}

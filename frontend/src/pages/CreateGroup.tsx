@@ -7,6 +7,7 @@ import { useProgram } from '../hooks/useProgram'
 import {
   createGroup,
   toBaseUnits,
+  calculatePlatformFee,
 } from '../lib/transactions'
 
 import { formatCurrency } from '../lib/format'
@@ -35,20 +36,30 @@ export default function CreateGroup() {
     setSignature('')
   }
 
-  function getTotal(): string {
+  function getPaymentSummary() {
     try {
-      if (!Number.isInteger(members) || members < 2 || members > 10) {
-        return '—'
+      if (
+        !Number.isInteger(members) ||
+        members < 2 ||
+        members > 10
+      ) {
+        return null
       }
 
       const amount = toBaseUnits(price, currency)
       const total = amount.mul(new BN(members))
 
-      return formatCurrency(total, currency)
+      if (total.gt(new BN('18446744073709551615'))) {
+        return null
+      }
+
+      return calculatePlatformFee(total)
     } catch {
-      return '—'
+      return null
     }
   }
+
+  const summary = getPaymentSummary()
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -255,9 +266,47 @@ export default function CreateGroup() {
           />
         </label>
 
-        <div className="total-box">
-          <span>Total funding target</span>
-          <strong>{getTotal()}</strong>
+        <div className="fee-summary">
+          <h3>Payment breakdown</h3>
+
+          <div className="fee-row">
+            <span>Total funding target</span>
+            <strong>
+              {summary
+                ? formatCurrency(summary.total, currency)
+                : '—'}
+            </strong>
+          </div>
+
+          <div className="fee-row">
+            <span>CoShare platform fee (5%)</span>
+            <strong>
+              {summary
+                ? formatCurrency(summary.fee, currency)
+                : '—'}
+            </strong>
+          </div>
+
+          <div className="fee-progress">
+            <div className="organizer-share" />
+            <div className="platform-share" />
+          </div>
+
+          <div className="fee-row organizer-income">
+            <span>Organizer receives</span>
+            <strong>
+              {summary
+                ? formatCurrency(summary.organizerAmount, currency)
+                : '—'}
+            </strong>
+          </div>
+
+          <p>
+            The platform fee is deducted only after
+            successful completion. Cancelled groups
+            receive full deposit refunds.
+            Network fees and account rent are separate.
+          </p>
         </div>
 
         <div className="info-box">

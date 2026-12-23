@@ -998,3 +998,66 @@ html {
     padding: 13px;
   }
 }
+
+/* Platform fee breakdown */
+
+.fee-summary {
+  padding: 24px;
+  border: 1px solid #ddd6fe;
+  border-radius: 20px;
+  background: #faf7ff;
+  color: #242038;
+}
+
+.fee-summary h3 {
+  margin: 0 0 20px;
+  font-size: 18px;
+}
+
+.fee-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+
+.fee-row strong {
+  text-align: right;
+}
+
+.fee-progress {
+  display: flex;
+  height: 10px;
+  border-radius: 20px;
+  overflow: hidden;
+  margin: 20px 0;
+}
+
+.organizer-share {
+  width: 95%;
+  background: #8b5cf6;
+}
+
+.platform-share {
+  width: 5%;
+  background: #c4b5fd;
+}
+
+.organizer-income {
+  border-top: 1px solid #e9e0fa;
+  padding-top: 20px;
+}
+
+.organizer-income strong {
+  color: #7c3aed;
+  font-size: 24px;
+}
+
+.fee-summary p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #716780;
+  margin-bottom: 0;
+}

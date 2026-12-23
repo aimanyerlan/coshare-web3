@@ -17,11 +17,15 @@ import {
   getVaultPda,
   getMemberPda,
   getUsdcAta,
+  getFeeConfigPda,
 } from './pda'
 
 import {
   USDC_MINT,
   CURRENCY_DECIMALS,
+  TREASURY,
+  FEE_BPS,
+  BPS_DENOMINATOR,
 } from './solana'
 
 import type { Currency } from './solana'
@@ -120,6 +124,7 @@ export async function createGroup(
         group,
         mint: USDC_MINT,
         vault,
+        feeConfig: getFeeConfigPda(group),
         organizer,
         tokenProgram: TOKEN_PROGRAM_ID,
         associatedTokenProgram:
@@ -143,6 +148,7 @@ export async function createGroup(
     .accountsStrict({
       group,
       vault,
+      feeConfig: getFeeConfigPda(group),
       organizer,
       systemProgram: SystemProgram.programId,
     })
@@ -250,6 +256,9 @@ export async function releaseFunds(
         group,
         mint: USDC_MINT,
         vault: getVaultPda(group, 'USDC'),
+        feeConfig: getFeeConfigPda(group),
+        treasury: TREASURY,
+        treasuryTokenAccount: getUsdcAta(TREASURY),
         organizerTokenAccount: getUsdcAta(organizer),
         organizer,
         tokenProgram: TOKEN_PROGRAM_ID,
@@ -265,6 +274,8 @@ export async function releaseFunds(
     .accountsStrict({
       group,
       vault: getVaultPda(group),
+      feeConfig: getFeeConfigPda(group),
+      treasury: TREASURY,
       organizer,
     })
     .rpc()
@@ -347,4 +358,16 @@ export async function closeUsdcVault(
       tokenProgram: TOKEN_PROGRAM_ID,
     })
     .rpc()
+}
+
+export function calculatePlatformFee(total: BN) {
+  const fee = total
+    .mul(new BN(FEE_BPS))
+    .div(new BN(BPS_DENOMINATOR))
+
+  return {
+    total,
+    fee,
+    organizerAmount: total.sub(fee),
+  }
 }
